@@ -46,6 +46,10 @@
   const cancelBtn = document.getElementById('cancelBtn');
   const statusEl = document.getElementById('status');
   const paneHintEl = document.getElementById('paneHint');
+  const attachToggleEl = document.getElementById('attachToggle');
+  const attachToggleLabelEl = attachToggleEl
+    ? attachToggleEl.querySelector('.attach-toggle-label')
+    : null;
 
   /** Currently-streaming assistant bubble (one per outgoing turn). */
   let liveBubble = null;
@@ -69,6 +73,17 @@
    *  session when the user grants trust. WeakMap so detached cards
    *  don't pin memory. */
   const headerMeta = new WeakMap();
+  /** Workspace-context auto-attach state (Phase 8 PR-C). Sticky
+   *  toggle, default OFF per Sofia Q1 ACK 2026-04-30. Persisted via
+   *  vscode.setState so a webview reload restores the user's choice
+   *  for the panel lifetime. */
+  let attachContext = false;
+  try {
+    const persisted = vscode.getState();
+    if (persisted && typeof persisted.attachContext === 'boolean') {
+      attachContext = persisted.attachContext;
+    }
+  } catch { /* getState may not be available in older hosts */ }
 
   function setStatus(kind, message) {
     statusEl.dataset.kind = kind;
@@ -398,6 +413,52 @@
     }
   }
 
+  // --- Workspace-context attach (Phase 8 PR-C) -----------------------
+
+  function setAttachContext(next) {
+    attachContext = !!next;
+    if (attachToggleEl) {
+      attachToggleEl.dataset.state = attachContext ? 'on' : 'off';
+      attachToggleEl.setAttribute('aria-pressed', String(attachContext));
+    }
+    if (attachToggleLabelEl) {
+      attachToggleLabelEl.textContent = attachContext ? 'Attach context: ON' : 'Attach context: OFF';
+    }
+    try { vscode.setState({ attachContext }); } catch { /* ignore */ }
+  }
+
+  /** Render a one-line muted notice describing the context-attach
+   *  outcome. Lands beside the just-sent user bubble so the result is
+   *  visible immediately, not buried after the assistant reply. */
+  function handleContextResult(m) {
+    if (!m || typeof m !== 'object') return;
+    if (m.ok) {
+      const mode = typeof m.mode === 'string' ? m.mode : 'context';
+      const path = typeof m.relPath === 'string' ? m.relPath : '?';
+      const range = typeof m.lineRange === 'string' && m.lineRange ? `:${m.lineRange}` : '';
+      const truncatedHint = m.truncated
+        ? ` (truncated ${m.attachedLen}/${m.originalLen} B)`
+        : (typeof m.attachedLen === 'number' ? ` (${m.attachedLen} B)` : '');
+      appendMutedLine(`context attached: ${mode} ${path}${range}${truncatedHint}`);
+      // Truncation warning — flash chip yellow so the user sees the
+      // cap was hit even if they don't read the muted line.
+      if (m.truncated && attachToggleEl) {
+        attachToggleEl.dataset.state = 'warn';
+        setTimeout(() => {
+          if (attachToggleEl) attachToggleEl.dataset.state = attachContext ? 'on' : 'off';
+        }, 4000);
+      }
+    } else {
+      const reason = typeof m.reason === 'string' ? m.reason : 'unknown';
+      appendMutedLine(`context not attached: ${reason}`);
+    }
+  }
+
+  if (attachToggleEl) {
+    attachToggleEl.addEventListener('click', () => setAttachContext(!attachContext));
+    setAttachContext(attachContext); // sync DOM with restored state
+  }
+
   function cssEscape(s) {
     if (typeof CSS !== 'undefined' && CSS.escape) return CSS.escape(s);
     return String(s).replace(/"/g, '\\"');
@@ -433,6 +494,9 @@
       case 'applyResult':
         handleApplyResult(m);
         return;
+      case 'contextResult':
+        handleContextResult(m);
+        return;
     }
   });
 
@@ -443,7 +507,7 @@
     const userBubble = makeBubble('user', 'you');
     appendText(userBubble, text);
     inputEl.value = '';
-    vscode.postMessage({ type: 'send', text });
+    vscode.postMessage({ type: 'send', text, attachContext });
   });
 
   cancelBtn.addEventListener('click', () => {

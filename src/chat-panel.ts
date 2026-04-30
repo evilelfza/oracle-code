@@ -6,7 +6,11 @@
  *
  * Webview ↔ extension postMessage protocol:
  *   webview → extension:
- *     { type: 'send', text: string }     — user submitted a message
+ *     { type: 'send', text: string, attachContext?: boolean }
+ *                                         — user submitted a message; when
+ *                                           attachContext=true, the extension
+ *                                           folds active-editor context into
+ *                                           the outgoing chat text (PR-C).
  *     { type: 'cancel' }                 — user cancelled the in-flight stream
  *     { type: 'ready' }                  — webview script booted; OK to send hello
  *
@@ -18,13 +22,25 @@
  *     { type: 'tokenMissing' }            — show "set token first" CTA
  *     { type: 'config', endpoint: string, defaultPane: string, trusted: boolean }
  *     { type: 'trust', trusted: boolean } — workspace trust grant during session
+ *     { type: 'contextResult', ok: boolean, mode?: 'selection'|'file'|'path-only',
+ *       relPath?: string, lineRange?: string|null, truncated?: boolean,
+ *       attachedLen?: number, originalLen?: number, reason?: string }
+ *                                         — feedback to the webview after a
+ *                                           context-attach attempt (Sofia ACK
+ *                                           PR-C: post-send notice + chip flash)
  */
 
 import * as vscode from 'vscode';
 
-import { applyEdit, type ApplyMessage } from './apply-handler.js';
+import { applyEdit, getOutputChannel, type ApplyMessage } from './apply-handler.js';
 import { postChat, streamSessionUrl, validateEndpoint } from './api-client.js';
+import { sanitizeTsvField, sha256First8 } from './audit-tsv.js';
 import { subscribeSse } from './sse-client.js';
+import {
+  captureContext,
+  type ContextInput,
+  type ContextResult,
+} from './workspace-context.js';
 
 export const TOKEN_SECRET_KEY = 'oracleCode.bearer';
 const PANEL_VIEW_TYPE = 'oracleCode.chat';
@@ -117,7 +133,8 @@ export class ChatPanel {
         return;
       case 'send':
         if (typeof msg.text === 'string' && msg.text.trim().length > 0) {
-          await this.handleSend(msg.text);
+          const attachContext = msg.attachContext === true;
+          await this.handleSend(msg.text, attachContext);
         }
         return;
       case 'cancel':
@@ -151,11 +168,22 @@ export class ChatPanel {
     });
   }
 
-  private async handleSend(text: string): Promise<void> {
+  private async handleSend(text: string, attachContext: boolean): Promise<void> {
     const token = await this.context.secrets.get(TOKEN_SECRET_KEY);
     if (!token) {
       this.postUi({ type: 'tokenMissing' });
       return;
+    }
+    let outgoingText = text;
+    if (attachContext) {
+      // Phase 8 PR-C — fold active-editor context into the message
+      // before postChat. The webview shows a sticky toggle (default
+      // OFF per Sofia Q1 ACK 2026-04-30); when ON, this branch runs.
+      const result = readContext();
+      this.relayContextResult(result);
+      if (result.ok) {
+        outgoingText = `${text}\n\n${result.block}`;
+      }
     }
     const cfg = vscode.workspace.getConfiguration('oracleCode');
     const endpoint = cfg.get<string>('endpoint') ?? '';
@@ -180,7 +208,7 @@ export class ChatPanel {
     const post = await postChat({
       endpoint,
       bearer: token,
-      text,
+      text: outgoingText,
       sessionId: this.sessionId,
       signal: ctl.signal,
     });
@@ -228,6 +256,89 @@ export class ChatPanel {
   private postUi(msg: object): void {
     this.panel.webview.postMessage(msg).then(undefined, () => { /* webview disposed */ });
   }
+
+  /** Emit one tab-separated audit row + post the same data to the
+   *  webview so the user sees inline feedback ("attached selection
+   *  src/foo.ts 42-67 (842 B)" / "context not attached: .env is
+   *  sensitive"). All string fields pass through sanitizeTsvField so
+   *  a hostile path can't splice extra columns into the audit log
+   *  (Warden W-1 closure 2026-04-30 carried forward to PR-C). */
+  private relayContextResult(result: ContextResult): void {
+    const ts = new Date().toISOString();
+    const ch = getOutputChannel();
+    const sha8 = result.audit.sha8Source.length > 0 ? sha256First8(result.audit.sha8Source) : '';
+    ch.appendLine([
+      ts,
+      sanitizeTsvField(`ctx:${result.audit.delimiter}`),
+      sanitizeTsvField(result.audit.kind),
+      sanitizeTsvField(result.audit.relPath),
+      String(result.audit.bytes),
+      sanitizeTsvField(sha8),
+    ].join('\t'));
+    if (result.ok) {
+      this.postUi({
+        type: 'contextResult',
+        ok: true,
+        mode: result.mode,
+        relPath: result.relPath,
+        lineRange: result.lineRange,
+        truncated: result.truncated,
+        attachedLen: result.attachedLen,
+        originalLen: result.originalLen,
+      });
+    } else {
+      this.postUi({
+        type: 'contextResult',
+        ok: false,
+        reason: result.reason,
+      });
+    }
+  }
+}
+
+/** Collapse `vscode.window.activeTextEditor` + workspace state into a
+ *  `ContextInput` for the pure capture function. Kept at module scope
+ *  (not a method) so future callers — e.g. a `/preview-context`
+ *  command — can reuse it without owning a ChatPanel. */
+function readContext(): ContextResult {
+  const editor = vscode.window.activeTextEditor;
+  const folder = vscode.workspace.workspaceFolders?.[0];
+  if (!editor) {
+    return captureContext({ kind: 'no-active-editor' }, folder?.uri.fsPath ?? null);
+  }
+  if (!folder) {
+    return captureContext({ kind: 'no-workspace-folder' }, null);
+  }
+  // asRelativePath returns the absolute uri unchanged when the file
+  // sits outside any workspace folder. Use the difference to detect
+  // out-of-workspace editors.
+  const rel = vscode.workspace.asRelativePath(editor.document.uri, false);
+  const isOutside = rel === editor.document.uri.fsPath
+    || rel.startsWith('/')
+    || /^[A-Za-z]:/.test(rel);
+  if (isOutside) {
+    return captureContext(
+      { kind: 'outside-workspace', absPath: editor.document.uri.fsPath },
+      folder.uri.fsPath,
+    );
+  }
+  const fullText = editor.document.getText();
+  const sel = editor.selection;
+  const hasSelection = !!sel && !sel.isEmpty;
+  const selectionText = hasSelection ? editor.document.getText(sel) : '';
+  // VS Code Position lines are 0-based; convert to 1-based for the
+  // human-facing audit + block range.
+  const selectionRange = hasSelection
+    ? { startLine: sel.start.line + 1, endLine: sel.end.line + 1 }
+    : null;
+  const input: ContextInput = {
+    kind: 'editor',
+    relPath: rel,
+    fullText,
+    selectionText,
+    selectionRange,
+  };
+  return captureContext(input, folder.uri.fsPath);
 }
 
 function isObj(x: unknown): x is Record<string, unknown> {
@@ -275,6 +386,10 @@ function renderWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): s
   <form id="composer">
     <textarea id="input" rows="3" placeholder="Talk to Sofia…" aria-label="Message"></textarea>
     <div class="composer-actions">
+      <button id="attachToggle" type="button" class="attach-toggle" data-state="off" aria-pressed="false" title="Attach active editor selection or file as workspace context">
+        <span class="attach-toggle-label">Attach context: OFF</span>
+      </button>
+      <span class="composer-spacer"></span>
       <button id="cancelBtn" type="button" hidden>Cancel</button>
       <button id="sendBtn" type="submit">Send</button>
     </div>

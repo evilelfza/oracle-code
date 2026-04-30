@@ -263,8 +263,44 @@ main#messages {
 
 .composer-actions {
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
   gap: 8px;
+}
+
+.composer-spacer {
+  flex: 1;
+}
+
+/* Workspace-context attach toggle (Phase 8 PR-C). Default OFF — chip
+ * shows muted slate; ON — coral fill; warn — amber flash for 4s after
+ * a truncated attach so the user notices the cap was hit. */
+.attach-toggle {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(61, 64, 91, 0.2);
+  background: transparent;
+  color: var(--slate-soft);
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 12px;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.attach-toggle:hover {
+  border-color: var(--coral);
+  color: var(--coral);
+}
+
+.attach-toggle[data-state='on'] {
+  background: var(--coral);
+  border-color: var(--coral);
+  color: white;
+}
+
+.attach-toggle[data-state='warn'] {
+  background: var(--status-streaming);
+  border-color: var(--status-streaming);
+  color: white;
 }
 
 #sendBtn,
