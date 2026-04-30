@@ -21,7 +21,7 @@
 
 import * as vscode from 'vscode';
 
-import { postChat, streamSessionUrl } from './api-client.js';
+import { postChat, streamSessionUrl, validateEndpoint } from './api-client.js';
 import { subscribeSse } from './sse-client.js';
 
 export const TOKEN_SECRET_KEY = 'oracleCode.bearer';
@@ -132,16 +132,39 @@ export class ChatPanel {
     }
     const cfg = vscode.workspace.getConfiguration('oracleCode');
     const endpoint = cfg.get<string>('endpoint') ?? '';
-    if (!endpoint) {
-      this.postUi({ type: 'status', kind: 'error', message: 'oracleCode.endpoint not configured' });
+    // Warden I-2 (2026-04-30) — block plain http:// against non-loopback
+    // hosts so a misconfigured endpoint can't leak the bearer over
+    // cleartext. https:// + http://localhost both pass through.
+    const endpointCheck = validateEndpoint(endpoint);
+    if (!endpointCheck.ok) {
+      this.postUi({ type: 'status', kind: 'error', message: endpointCheck.reason });
       return;
     }
 
     this.cancelStream();
+    // Warden I-3 partial (2026-04-30) — reuse one AbortController across
+    // BOTH the POST and the SSE phases so a Cancel button press during
+    // the POST window actually cancels the in-flight HTTP request, not
+    // just the (not-yet-opened) stream.
+    const ctl = new AbortController();
+    this.currentStream = ctl;
     this.postUi({ type: 'status', kind: 'sending' });
 
-    const post = await postChat({ endpoint, bearer: token, text, sessionId: this.sessionId });
+    const post = await postChat({
+      endpoint,
+      bearer: token,
+      text,
+      sessionId: this.sessionId,
+      signal: ctl.signal,
+    });
+    if (ctl.signal.aborted) {
+      // User cancelled mid-POST — no error UI, just settle to idle.
+      if (this.currentStream === ctl) this.currentStream = undefined;
+      this.postUi({ type: 'status', kind: 'idle' });
+      return;
+    }
     if (!post.ok) {
+      if (this.currentStream === ctl) this.currentStream = undefined;
       this.postUi({
         type: 'status',
         kind: 'error',
@@ -152,8 +175,6 @@ export class ChatPanel {
     this.sessionId = post.sessionId;
     this.postUi({ type: 'status', kind: 'streaming' });
 
-    const ctl = new AbortController();
-    this.currentStream = ctl;
     const result = await subscribeSse({
       url: streamSessionUrl(endpoint, token, post.sessionId),
       bearer: token,
