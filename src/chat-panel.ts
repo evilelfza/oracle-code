@@ -16,11 +16,13 @@
  *     { type: 'status', kind: 'idle' | 'sending' | 'streaming' | 'error',
  *       message?: string }                — UI state hint
  *     { type: 'tokenMissing' }            — show "set token first" CTA
- *     { type: 'config', endpoint: string, defaultPane: string }
+ *     { type: 'config', endpoint: string, defaultPane: string, trusted: boolean }
+ *     { type: 'trust', trusted: boolean } — workspace trust grant during session
  */
 
 import * as vscode from 'vscode';
 
+import { applyEdit, type ApplyMessage } from './apply-handler.js';
 import { postChat, streamSessionUrl, validateEndpoint } from './api-client.js';
 import { subscribeSse } from './sse-client.js';
 
@@ -72,6 +74,16 @@ export class ChatPanel {
     this.panel.webview.html = renderWebviewHtml(this.panel.webview, context.extensionUri);
     this.disposables.push(this.panel.webview.onDidReceiveMessage((msg) => this.onWebviewMessage(msg)));
     this.disposables.push(this.panel.onDidDispose(() => this.dispose()));
+    // Warden I-1 (2026-04-30) — defense-in-depth: hide the Apply button
+    // in the webview when the workspace is untrusted, and reveal it
+    // mid-session when the user clicks "Manage Workspace Trust" and
+    // grants trust. The extension-host gate in apply-handler.ts is
+    // still authoritative; this just removes the dead button.
+    this.disposables.push(
+      vscode.workspace.onDidGrantWorkspaceTrust(() => {
+        this.postUi({ type: 'trust', trusted: true });
+      }),
+    );
   }
 
   reveal(): void {
@@ -112,6 +124,20 @@ export class ChatPanel {
         this.cancelStream();
         this.postUi({ type: 'status', kind: 'idle' });
         return;
+      case 'apply': {
+        const parsed = parseApplyPayload(msg);
+        if (!parsed) return;
+        const result = await applyEdit(parsed);
+        this.postUi({
+          type: 'applyResult',
+          mid: parsed.mid,
+          blockIndex: parsed.blockIndex,
+          ok: result.ok,
+          reason: result.ok ? undefined : result.reason,
+          relPath: result.ok ? result.relPath : undefined,
+        });
+        return;
+      }
     }
   }
 
@@ -121,6 +147,7 @@ export class ChatPanel {
       type: 'config',
       endpoint: cfg.get<string>('endpoint') ?? '',
       defaultPane: cfg.get<string>('defaultPane') ?? '00-sofia',
+      trusted: vscode.workspace.isTrusted,
     });
   }
 
@@ -205,6 +232,21 @@ export class ChatPanel {
 
 function isObj(x: unknown): x is Record<string, unknown> {
   return x !== null && typeof x === 'object';
+}
+
+/** Validate the `apply` postMessage shape from the webview. The
+ *  webview can't be fully trusted to send the right shape — a
+ *  prompt-injected response could try to send something malformed
+ *  to the extension host. We bounce anything that doesn't have the
+ *  expected fields. */
+function parseApplyPayload(msg: Record<string, unknown>): ApplyMessage | null {
+  const mid = typeof msg.mid === 'string' ? msg.mid : '';
+  const blockIndex = typeof msg.blockIndex === 'number' ? msg.blockIndex : NaN;
+  const lang = typeof msg.lang === 'string' ? msg.lang : '';
+  const path = typeof msg.path === 'string' && msg.path.length > 0 ? msg.path : null;
+  const code = typeof msg.code === 'string' ? msg.code : '';
+  if (!mid || !Number.isFinite(blockIndex) || code.length === 0) return null;
+  return { mid, blockIndex, lang, path, code };
 }
 
 function renderWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string {

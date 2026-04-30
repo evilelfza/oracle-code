@@ -13,6 +13,7 @@
 
 import * as vscode from 'vscode';
 
+import { resetOutputChannel } from './apply-handler.js';
 import { TOKEN_SECRET_KEY, openChatPanel } from './chat-panel.js';
 
 export function activate(context: vscode.ExtensionContext): void {
@@ -36,8 +37,11 @@ export function activate(context: vscode.ExtensionContext): void {
 }
 
 export function deactivate(): void {
-  // Webview panels self-dispose via their own lifecycle; no manual
-  // teardown needed here.
+  // Webview panels self-dispose via their own lifecycle. The
+  // Oracle Code OutputChannel is module-scoped (created lazily on
+  // first apply) — dispose it here so the channel doesn't leak
+  // across extension reloads in the dev host.
+  resetOutputChannel();
 }
 
 /**
