@@ -1,0 +1,84 @@
+{
+  "name": "oracle-code",
+  "displayName": "Oracle Code",
+  "description": "Chat panel for Oracle Family — direct HTTP/SSE to your Oracle backend, no router brain, no LLM SDK in the extension.",
+  "version": "0.0.1",
+  "publisher": "evilelfza",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/evilelfza/oracle-code"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "oracleCode.openChat",
+        "title": "Sofia: Open Chat",
+        "category": "Oracle"
+      },
+      {
+        "command": "oracleCode.setToken",
+        "title": "Sofia: Set Token",
+        "category": "Oracle"
+      },
+      {
+        "command": "oracleCode.clearToken",
+        "title": "Sofia: Clear Token",
+        "category": "Oracle"
+      }
+    ],
+    "configuration": {
+      "title": "Oracle Code",
+      "properties": {
+        "oracleCode.endpoint": {
+          "type": "string",
+          "default": "https://mcp.elfzz.com",
+          "description": "Base URL of the Oracle Family backend (the maw-js webchat surface). The token is stored separately in VS Code SecretStorage and never lives in settings.json."
+        },
+        "oracleCode.defaultPane": {
+          "type": "string",
+          "enum": [
+            "00-sofia",
+            "01-blade",
+            "02-link",
+            "03-bastion",
+            "04-lens",
+            "05-edge",
+            "06-clip",
+            "07-deck",
+            "08-scope",
+            "09-quill",
+            "10-sage",
+            "11-warden",
+            "12-prism"
+          ],
+          "default": "00-sofia",
+          "description": "Default Oracle pane the chat panel routes through. Sofia is the family PM and routes by intent — leave on 00-sofia unless you have a reason to address a specialist directly."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node esbuild.js",
+    "watch": "node esbuild.js --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "package": "vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/vscode": "^1.85.0",
+    "@vscode/vsce": "^2.24.0",
+    "esbuild": "^0.20.0",
+    "typescript": "^5.4.0",
+    "vitest": "^2.1.9"
+  }
+}
