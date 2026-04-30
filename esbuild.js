@@ -5,8 +5,15 @@
 // `--watch` re-bundles on save during development. `--minify` is on
 // for production builds; off for `--watch` so the source map points
 // at readable code.
+//
+// Webview assets (HTML/CSS/JS that load inside the panel iframe) live
+// at src/webview/ during development and are copied to out/webview/
+// after each build. The runtime joinPath in chat-panel.ts points at
+// out/webview/, so the .vscodeignore can keep src/** excluded
+// without breaking the packaged VSIX (Bastion W-1 closure 2026-04-30).
 
 const esbuild = require('esbuild');
+const fs = require('node:fs');
 const path = require('node:path');
 
 const watch = process.argv.includes('--watch');
@@ -23,7 +30,31 @@ const ctx = {
   sourcemap: true,
   minify,
   logLevel: 'info',
+  plugins: [copyWebviewPlugin()],
 };
+
+/** esbuild plugin that mirrors src/webview/ → out/webview/ after each
+ *  build so the bundled output is self-contained. Runs on initial
+ *  builds + every watch-mode rebuild. */
+function copyWebviewPlugin() {
+  return {
+    name: 'copy-webview-assets',
+    setup(build) {
+      build.onEnd((result) => {
+        if (result.errors.length > 0) return;
+        const src = path.join(__dirname, 'src', 'webview');
+        const dest = path.join(__dirname, 'out', 'webview');
+        try {
+          fs.rmSync(dest, { recursive: true, force: true });
+          fs.cpSync(src, dest, { recursive: true });
+        } catch (err) {
+          console.error('[copy-webview]', err);
+          throw err;
+        }
+      });
+    },
+  };
+}
 
 if (watch) {
   esbuild.context(ctx).then((c) => c.watch());

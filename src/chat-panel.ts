@@ -62,7 +62,11 @@ export class ChatPanel {
       {
         enableScripts: true,
         retainContextWhenHidden: true,
-        localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, 'src', 'webview')],
+        // Webview assets are emitted into out/webview/ by esbuild
+        // (see esbuild.js copyWebviewPlugin). The path stays the same
+        // for both dev-host (F5) and packaged VSIX since both run
+        // off `out/` — src/** is excluded from the VSIX.
+        localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, 'out', 'webview')],
       },
     );
     this.panel.webview.html = renderWebviewHtml(this.panel.webview, context.extensionUri);
@@ -183,8 +187,8 @@ function isObj(x: unknown): x is Record<string, unknown> {
 }
 
 function renderWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string {
-  const styleUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'src', 'webview', 'style.css'));
-  const scriptUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'src', 'webview', 'main.js'));
+  const styleUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'out', 'webview', 'style.css'));
+  const scriptUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'out', 'webview', 'main.js'));
   const nonce = randomNonce();
   // CSP — script-src nonce + same-origin styles. No remote loads from
   // the webview itself; all HTTP traffic goes through the extension
