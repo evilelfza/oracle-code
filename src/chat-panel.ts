@@ -16,7 +16,8 @@
  *     { type: 'status', kind: 'idle' | 'sending' | 'streaming' | 'error',
  *       message?: string }                — UI state hint
  *     { type: 'tokenMissing' }            — show "set token first" CTA
- *     { type: 'config', endpoint: string, defaultPane: string }
+ *     { type: 'config', endpoint: string, defaultPane: string, trusted: boolean }
+ *     { type: 'trust', trusted: boolean } — workspace trust grant during session
  */
 
 import * as vscode from 'vscode';
@@ -73,6 +74,16 @@ export class ChatPanel {
     this.panel.webview.html = renderWebviewHtml(this.panel.webview, context.extensionUri);
     this.disposables.push(this.panel.webview.onDidReceiveMessage((msg) => this.onWebviewMessage(msg)));
     this.disposables.push(this.panel.onDidDispose(() => this.dispose()));
+    // Warden I-1 (2026-04-30) — defense-in-depth: hide the Apply button
+    // in the webview when the workspace is untrusted, and reveal it
+    // mid-session when the user clicks "Manage Workspace Trust" and
+    // grants trust. The extension-host gate in apply-handler.ts is
+    // still authoritative; this just removes the dead button.
+    this.disposables.push(
+      vscode.workspace.onDidGrantWorkspaceTrust(() => {
+        this.postUi({ type: 'trust', trusted: true });
+      }),
+    );
   }
 
   reveal(): void {
@@ -136,6 +147,7 @@ export class ChatPanel {
       type: 'config',
       endpoint: cfg.get<string>('endpoint') ?? '',
       defaultPane: cfg.get<string>('defaultPane') ?? '00-sofia',
+      trusted: vscode.workspace.isTrusted,
     });
   }
 

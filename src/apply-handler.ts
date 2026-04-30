@@ -31,9 +31,11 @@
  */
 
 import * as vscode from 'vscode';
-import { createHash } from 'node:crypto';
 
 import { checkPath } from './path-safety.js';
+import { sanitizeTsvField, sha256First8 } from './audit-tsv.js';
+
+export { sanitizeTsvField, sha256First8 };
 
 const OUTPUT_CHANNEL_NAME = 'Oracle Code';
 
@@ -247,17 +249,21 @@ async function fileExists(uri: vscode.Uri): Promise<boolean> {
   }
 }
 
-/** Append one tab-separated audit line to the Oracle Code channel. */
+/** Append one tab-separated audit line to the Oracle Code channel.
+ *  Every string field passes through `sanitizeTsvField` so a hostile
+ *  path or reason can't splice a fake row into the trail (Warden W-1
+ *  closure 2026-04-30). */
 function appendAudit(row: { mid: string; kind: string; path: string; bytes: number; sha8: string }): void {
   const ts = new Date().toISOString();
   const ch = getOutputChannel();
-  ch.appendLine(`${ts}\t${row.mid}\t${row.kind}\t${row.path}\t${row.bytes}\t${row.sha8}`);
-}
-
-/** Pure helper — first 8 hex chars of sha256(code). Stable enough
- *  for audit-row de-dup without bloating the line. */
-export function sha256First8(s: string): string {
-  return createHash('sha256').update(s, 'utf8').digest('hex').slice(0, 8);
+  ch.appendLine([
+    ts,
+    sanitizeTsvField(row.mid),
+    sanitizeTsvField(row.kind),
+    sanitizeTsvField(row.path),
+    String(row.bytes),
+    sanitizeTsvField(row.sha8),
+  ].join('\t'));
 }
 
 function errMsg(err: unknown): string {

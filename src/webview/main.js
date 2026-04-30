@@ -56,6 +56,19 @@
   const bufferByMid = new Map();
   /** mid → applied flag per blockIndex so the user can't double-apply. */
   const appliedByMid = new Map();
+  /** Workspace-trust state mirrored from the extension host. The
+   *  Apply button is hidden until trust is granted (Warden I-1
+   *  2026-04-30 — defense-in-depth: the extension-host gate in
+   *  apply-handler.ts is still authoritative, this just removes the
+   *  dead button so the user clicks "Manage Workspace Trust" instead
+   *  of an Apply that's going to be refused). Default false until
+   *  the first `config` message lands. */
+  let workspaceTrusted = false;
+  /** Header element → { mid, blockIndex, seg } so revealApplyButtons
+   *  can swap a trust-required hint into a real Apply button mid-
+   *  session when the user grants trust. WeakMap so detached cards
+   *  don't pin memory. */
+  const headerMeta = new WeakMap();
 
   function setStatus(kind, message) {
     statusEl.dataset.kind = kind;
@@ -288,27 +301,9 @@
           path.textContent = '(pick file…)';
           header.appendChild(path);
         }
-        const applyBtn = document.createElement('button');
-        applyBtn.type = 'button';
-        applyBtn.className = 'code-apply';
-        applyBtn.textContent = 'Apply';
         const blockIndex = codeIdx++;
-        applyBtn.dataset.mid = mid;
-        applyBtn.dataset.blockIndex = String(blockIndex);
-        applyBtn.addEventListener('click', () => {
-          if (isApplied(mid, blockIndex)) return;
-          applyBtn.disabled = true;
-          applyBtn.textContent = 'Applying…';
-          vscode.postMessage({
-            type: 'apply',
-            mid,
-            blockIndex,
-            lang: seg.lang,
-            path: seg.path,
-            code: seg.code,
-          });
-        });
-        header.appendChild(applyBtn);
+        headerMeta.set(header, { mid, blockIndex, seg });
+        header.appendChild(makeApplyControl(header, mid, blockIndex, seg));
         card.appendChild(header);
         const pre = document.createElement('pre');
         const codeEl = document.createElement('code');
@@ -318,6 +313,59 @@
         body.appendChild(card);
       }
     }
+  }
+
+  /** Build the per-block control: real Apply button if trusted, a
+   *  muted "trust required" hint otherwise. Encapsulated so trust-
+   *  grant mid-session can rebuild the control without rerunning the
+   *  parser. */
+  function makeApplyControl(header, mid, blockIndex, seg) {
+    if (workspaceTrusted) {
+      const applyBtn = document.createElement('button');
+      applyBtn.type = 'button';
+      applyBtn.className = 'code-apply';
+      applyBtn.textContent = 'Apply';
+      applyBtn.dataset.mid = mid;
+      applyBtn.dataset.blockIndex = String(blockIndex);
+      applyBtn.addEventListener('click', () => {
+        if (isApplied(mid, blockIndex)) return;
+        applyBtn.disabled = true;
+        applyBtn.textContent = 'Applying…';
+        vscode.postMessage({
+          type: 'apply',
+          mid,
+          blockIndex,
+          lang: seg.lang,
+          path: seg.path,
+          code: seg.code,
+        });
+      });
+      return applyBtn;
+    }
+    // Untrusted workspace: muted hint pointing the user at "Manage
+    // Workspace Trust". Marker class `code-apply-trust-required`
+    // keeps the regression grep cheap.
+    const hint = document.createElement('span');
+    hint.className = 'code-apply-trust-required';
+    hint.textContent = 'trust required';
+    hint.title = 'Apply is disabled in untrusted workspaces — use "Manage Workspace Trust"';
+    hint.dataset.mid = mid;
+    hint.dataset.blockIndex = String(blockIndex);
+    return hint;
+  }
+
+  /** Trust granted mid-session — swap every hint in the DOM into a
+   *  real Apply button so the user doesn't have to refresh. */
+  function revealApplyButtons() {
+    const hints = document.querySelectorAll('.code-apply-trust-required');
+    hints.forEach((hint) => {
+      const header = hint.parentElement;
+      if (!header) return;
+      const meta = headerMeta.get(header);
+      if (!meta) return;
+      const ctrl = makeApplyControl(header, meta.mid, meta.blockIndex, meta.seg);
+      header.replaceChild(ctrl, hint);
+    });
   }
 
   function isApplied(mid, blockIndex) {
@@ -361,6 +409,17 @@
     switch (m.type) {
       case 'config':
         if (typeof m.defaultPane === 'string') paneHintEl.textContent = `→ ${m.defaultPane}`;
+        if (typeof m.trusted === 'boolean') workspaceTrusted = m.trusted;
+        return;
+      case 'trust':
+        if (typeof m.trusted === 'boolean') {
+          workspaceTrusted = m.trusted;
+          // Re-render any already-displayed code blocks so the Apply
+          // button appears mid-session when the user grants trust.
+          // Cheap-and-correct approach: swap the trust-required hints
+          // into Apply buttons in place.
+          if (workspaceTrusted) revealApplyButtons();
+        }
         return;
       case 'tokenMissing':
         setStatus('error', 'no token — run "Sofia: Set Token"');
