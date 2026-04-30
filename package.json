@@ -2,18 +2,33 @@
   "name": "oracle-code",
   "displayName": "Oracle Code",
   "description": "Chat panel for Oracle Family — direct HTTP/SSE to your Oracle backend, no router brain, no LLM SDK in the extension.",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "publisher": "evilelfza",
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "https://github.com/evilelfza/oracle-code"
   },
+  "bugs": {
+    "url": "https://github.com/evilelfza/oracle-code/issues"
+  },
+  "homepage": "https://github.com/evilelfza/oracle-code#readme",
+  "qna": false,
   "engines": {
     "vscode": "^1.85.0"
   },
   "categories": [
+    "Chat",
+    "AI",
     "Other"
+  ],
+  "keywords": [
+    "oracle",
+    "chat",
+    "agent",
+    "sse",
+    "webchat",
+    "sofia"
   ],
   "activationEvents": [],
   "main": "./out/extension.js",
