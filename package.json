@@ -17,6 +17,12 @@
   ],
   "activationEvents": [],
   "main": "./out/extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Chat panel works in untrusted workspaces. The Apply button is disabled until the workspace is trusted (Manage Workspace Trust)."
+    }
+  },
   "contributes": {
     "commands": [
       {
