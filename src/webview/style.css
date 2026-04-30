@@ -1,0 +1,208 @@
+/*
+ * Sofia Chat — webview styles. Cream + coral palette per the
+ * webchat.elfzz.com brand. Colors degrade gracefully on the
+ * VS Code Dark+ theme by leaning on `--vscode-*` foreground/border
+ * variables for readable text + dividers.
+ */
+
+:root {
+  --cream: #fdf6e3;
+  --cream-soft: #f5ecd6;
+  --coral: #e07a5f;
+  --coral-soft: #f4a48a;
+  --slate: #3d405b;
+  --slate-soft: #6c6f87;
+  --muted-bg: rgba(61, 64, 91, 0.06);
+  --bubble-user: #fff5e8;
+  --bubble-assistant: #fdf6e3;
+  --bubble-oracle: #fce6dd;
+  --status-ok: #5b8c5a;
+  --status-err: #c0392b;
+  --status-streaming: #d97706;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  font-family: var(--vscode-font-family, system-ui, sans-serif);
+  font-size: var(--vscode-font-size, 13px);
+  color: var(--slate);
+  background: var(--cream);
+}
+
+#app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+.app-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  background: var(--cream-soft);
+  border-bottom: 1px solid rgba(61, 64, 91, 0.1);
+}
+
+.brand {
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--coral);
+}
+
+.pane-hint {
+  color: var(--slate-soft);
+  font-size: 0.85em;
+  flex: 1;
+}
+
+.status-chip {
+  font-size: 0.75em;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--muted-bg);
+  color: var(--slate-soft);
+  text-transform: lowercase;
+}
+
+.status-chip[data-kind="streaming"],
+.status-chip[data-kind="sending"] {
+  background: rgba(217, 119, 6, 0.12);
+  color: var(--status-streaming);
+}
+
+.status-chip[data-kind="error"] {
+  background: rgba(192, 57, 43, 0.12);
+  color: var(--status-err);
+}
+
+main#messages {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bubble {
+  max-width: 80%;
+  padding: 10px 14px;
+  border-radius: 12px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+}
+
+.bubble-user {
+  align-self: flex-end;
+  background: var(--bubble-user);
+  border: 1px solid rgba(224, 122, 95, 0.25);
+}
+
+.bubble-assistant {
+  align-self: flex-start;
+  background: var(--bubble-assistant);
+  border: 1px solid rgba(61, 64, 91, 0.12);
+}
+
+.bubble-oracle {
+  align-self: flex-start;
+  background: var(--bubble-oracle);
+  border: 1px solid var(--coral-soft);
+}
+
+.bubble-label {
+  display: block;
+  font-size: 0.75em;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--slate-soft);
+  margin-bottom: 4px;
+}
+
+.bubble-oracle .bubble-label {
+  color: var(--coral);
+}
+
+.muted-line {
+  align-self: center;
+  font-size: 0.8em;
+  color: var(--slate-soft);
+  font-style: italic;
+}
+
+#composer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  background: var(--cream-soft);
+  border-top: 1px solid rgba(61, 64, 91, 0.1);
+}
+
+#input {
+  width: 100%;
+  resize: vertical;
+  font-family: var(--vscode-font-family, inherit);
+  font-size: inherit;
+  padding: 8px 10px;
+  border: 1px solid rgba(61, 64, 91, 0.15);
+  border-radius: 8px;
+  background: var(--cream);
+  color: inherit;
+  min-height: 60px;
+}
+
+#input:focus {
+  outline: none;
+  border-color: var(--coral);
+}
+
+.composer-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+#sendBtn,
+#cancelBtn {
+  padding: 6px 16px;
+  border-radius: 6px;
+  border: none;
+  font-size: inherit;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+#sendBtn {
+  background: var(--coral);
+  color: white;
+}
+
+#sendBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+#sendBtn:not(:disabled):hover {
+  background: var(--coral-soft);
+}
+
+#cancelBtn {
+  background: transparent;
+  color: var(--slate-soft);
+  border: 1px solid rgba(61, 64, 91, 0.15);
+}
+
+#cancelBtn:hover {
+  border-color: var(--coral);
+  color: var(--coral);
+}
